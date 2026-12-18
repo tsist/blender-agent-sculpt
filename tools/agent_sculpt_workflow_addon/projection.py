@@ -145,6 +145,40 @@ def _same(a, b):
     return all(np.array_equal(x, y) for x, y in zip(a, b))
 
 
+def _masked_subset(clone, field, visible_ids, visible_structure, visible_positions):
+    """A terminal mask may drop entire faces. Prove the exact surviving subset on the clone."""
+    stack = [m for m in clone.modifiers if m.show_viewport]
+    _check([m.type for m in stack] in (["MASK"], ["SUBSURF", "MASK"]) and
+           stack[-1].mode == "VERTEX_GROUP",
+           "Missing source faces after evaluation")
+
+    def records(ids, structure, positions):
+        # IDs alone cannot prove a subset. Include material, winding and each
+        # evaluated corner in the comparison, preserving duplicate multiplicity.
+        vertices, lengths, materials = structure
+        corners = positions[vertices].tobytes()
+        offsets = np.r_[0, np.cumsum(lengths, dtype=np.int64)] * positions.strides[0]
+        return [(int(i), int(mat), corners[a:b]) for i, mat, a, b in
+                zip(ids, materials, offsets[:-1], offsets[1:])]
+
+    stack[-1].show_viewport = False
+    bpy.context.view_layer.update()
+    full = clone.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+    _check(len(visible_ids) < len(full.polygons) <= 500000, "Unbounded or unchanged mask")
+    attr = full.attributes.get(field)
+    _check(attr and attr.domain == "FACE" and attr.data_type == "INT", "Lost pre-mask trace")
+    all_ids = read(attr.data, "value")-1
+    _check(np.array_equal(np.unique(all_ids), np.arange(len(clone.data.polygons))),
+           "Incomplete face lineage before mask")
+    # A smooth mask may generate *other* faces along the cut. Keep them in
+    # the first-hit BVH as occluders, but never map them to a control face.
+    from collections import Counter
+    visible = records(visible_ids, visible_structure, visible_positions)
+    counts = Counter(visible)
+    before = Counter(records(all_ids, _structure(full), coords(full.vertices)))
+    return np.array([counts[k] == before[k] == 1 for k in visible], dtype=bool)
+
+
 def _face_map(obj, dg):
     """Trace face lineage with an integer attribute on an independent in-memory clone."""
     evaluated = obj.evaluated_get(dg)
@@ -180,13 +214,16 @@ def _face_map(obj, dg):
                "Modifier changed the mapped material")
         # Subdivision and deformation preserve a nonempty regular set of children per source face.
         multiplicity = np.bincount(ids, minlength=len(orig.polygons))
-        _check(multiplicity.min() > 0, "Missing source faces after evaluation")
         # FromPolygons can pick the opposite diagonal on a nonplanar quad.
         # Use Blender's real loop triangles, retaining their face lookup.
         e.calc_loop_triangles()
         polys = read(e.loop_triangles, "vertices", 3)
         lookup = read(e.loop_triangles, "polygon_index")
         tree = (BVHTree.FromPolygons(positions.tolist(), polys.tolist(), all_triangles=True), lookup)
+        if multiplicity.min() == 0 or any(m.type == "MASK" and m.show_viewport and m.use_smooth
+                                          for m in obj.modifiers):
+            verified = _masked_subset(clone, field, ids, expected, positions)
+            ids[~verified] = -1
     finally:
         bpy.data.objects.remove(clone, do_unlink=True)
         if not temp.users:
@@ -244,6 +281,7 @@ def pick(obj, source, marks, report):
                    "First intersection disagrees with the mapped face")
             i = int(lookup[triangle])
             orig = int(mapping[i])
+            _check(orig >= 0, "No exact pre-mask face at this hit")
             _check(fid in (orig, i, -1), "Scene and face-trace mappings disagree")
         else:
             orig, i = fid, fid

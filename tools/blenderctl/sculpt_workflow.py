@@ -261,7 +261,11 @@ def run(command, params, job):
         raise Failure("UNSUPPORTED", "Agent Sculpt requires the verified Windows Blender 5.3.0 build")
     code = implementation(action)
     try:
-        report = execute(action, manifest, job)
+        if action == "pinpoint":
+            from sculpt_pinpoint import observe
+            report = observe(manifest, job, code)
+        else:
+            report = execute(action, manifest, job)
         require(code == implementation(action), "Workflow changed while running, retry with a stable build")
         report.update(blender=bpy.app.version_string, build=build, implementation_sha256=code,
                       seconds=time.monotonic()-started)
@@ -272,6 +276,8 @@ def run(command, params, job):
                     context=report["context"], seconds=report["seconds"], gui_state="not_observed")
         if "page" in report:
             info["page"] = report["page"]
+        if action == "pinpoint":
+            info.update(report["status"])
         for key in ("protection_passed", "reasons", "footprint", "region_bounds_mm", "candidate",
                     "cold_open", "signature", "passed", "summary", "view_conditions_matched",
                     "replayed", "pending_redo", "verified_ticket", "preview_ready", "capture_snapshot"):

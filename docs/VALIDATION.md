@@ -1,3 +1,7 @@
+# main 反馈图回归测试
+
+[操作说明](../skills/blender-agent-sculpt/references/view-mark.md)使用配套视口拍摄自制九点网格。运行 [pinpoint_smoke.py](../tests/pinpoint_smoke.py) 检查命中与选区、改点后旧摘要失效、留出、背景、独立 `locate` 复取和跨边双面点选顺序，核实输入不变且无工程写出。另有 [合成截图裁切测试](../tests/test_mark_alignment.py)。真实聊天客户端、任意遮挡层和美术效果未由这些测试覆盖。
+
 # 首发验证范围
 
 验证环境为 Windows x64、PowerShell 7、Blender 5.3.0 构建 `02f0899d78e3`。命令行及现场交接严格核对构建。仅使用合成几何，不依赖额外资产。

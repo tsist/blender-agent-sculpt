@@ -56,7 +56,21 @@ TICKET = obj({"session_id":{"type":"string","pattern":"^[a-f0-9]{32}$","maxLengt
               "revision":integer(1,2147483647), "settings":SETTINGS,
               **{k:HASH for k in ("source_sha256","selection_sha256","candidate_sha256","layers_sha256",
                                   "preview_sha256","digest")}})
+BOX = array(integer(0, 16384), 4, 4)
+MARK_REGION = obj({k: v for k, v in SELECTION["properties"].items()
+                   if k not in {"kind", "marks", "group", "indices", "face_set", "bounds_mm"}}, [])
+PINPOINT = obj({
+    "intent": TEXT, "scope": enum("point", "part", "between", "area"),
+    "references": array(TEXT, 1, 16), "purpose": enum("review", "measurement", "holdout"),
+    "source": FILE, "view": VIEW, "external": FILE,
+    "coordinates": enum("original", "chat", "unknown"), "point": XY, "polygon": array(XY, 3, 128),
+    "display": obj({"image": FILE, "content": BOX, "crop": BOX}, ["image", "content"]),
+    "object": NAME, "budget": integer(1, 2048), "spacing_px": integer(1, 64),
+    "receiver": enum("hard_surface", "sculpt"), "region": MARK_REGION, "protect": PROTECTION,
+    "review_sha256": HASH,
+}, ["intent", "scope"])
 MANIFESTS = {
+    "pinpoint": PINPOINT,
     "capture": obj({"session": FILE}),
     "handoff": obj({**LOCATED, "candidate": FILE, "history": FILE, "test":contact.SPEC,
                     "settings":SETTINGS, "ticket":TICKET, "prepare":BOOL}, [*LOCATED, "candidate", "history"]),
@@ -90,7 +104,13 @@ def descriptors(m):
     for key in ("snapshot", "location", "history", "repair_record", "session"):
         if key in m:
             yield m[key], ".json", MAX_RECORD
-    view = m.get("selection", {}).get("marks", {}).get("view")
+    for image in (m.get("external"), m.get("display", {}).get("image")):
+        if image:
+            suffix = Path(image["file"]).suffix.lower()
+            if suffix not in (".png", ".jpg", ".jpeg"):
+                raise Failure("INVALID_REQUEST", "Use PNG or JPEG for external images")
+            yield image, suffix, MAX_PNG
+    view = m.get("view") or m.get("selection", {}).get("marks", {}).get("view")
     if view:
         yield view["report"], ".json", MAX_RECORD
         yield view["image"], ".png", MAX_PNG
@@ -101,6 +121,11 @@ def normalize(params, command):
         raise Failure("UNSUPPORTED", "Unknown sculpt operation")
     validate(params, CONTRACTS[command])
     m = params["manifest"]
+    if command == "sculpt.pinpoint":
+        if ("point" in m and "polygon" in m) or ("external" in m and ("view" in m or "source" in m)):
+            raise Failure("INVALID_REQUEST", "One mark and one image origin per record")
+        if ("region" in m or "protect" in m) and m.get("receiver") != "sculpt":
+            raise Failure("INVALID_REQUEST", "Protection belongs to the sculpt receiver")
     if command == "sculpt.handoff":
         if m.get("prepare") and ("ticket" in m or "settings" in m):
             raise Failure("INVALID_REQUEST", "Prepare reads the original candidate only")

@@ -6,6 +6,8 @@ Edit a local mesh within named regions and keep the original file intact. The de
 
 [Get the release](https://github.com/tsist/blender-agent-sculpt/releases/tag/v0.2.0). The panel, agent instructions and reference recipes are primarily in Simplified Chinese. The command line uses JSON manifests and English operation names.
 
+**New on main** · [View-mark walkthrough](skills/blender-agent-sculpt/references/view-mark.md) (Chinese). Use this checkout for `./blenderctl.ps1 sculpt pinpoint --manifest <file.json>` and the companion [blenderctl](https://github.com/tsist/blenderctl) for `preview` with PNG hash and projection record v1. Inspect the echo before requesting a read-only sculpt region or control face preview. Regenerate receipts in the same checkout. This command is absent from the v0.2.0 downloads.
+
 ## Quick start
 
 Extract `blender-agent-sculpt-0.2.0.zip` or clone this repository. Open PowerShell 7 in the folder containing `blenderctl.ps1`. Select a trusted local installation with its bundled Python. The commands below use process-local environment variables.

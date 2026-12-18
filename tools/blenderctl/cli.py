@@ -27,7 +27,8 @@ def discover():
     editions = [
         ("batch", "0.2.0", "默认", "同拓扑查询、预演、应用、重放和按笔撤回"),
         ("studio", "0.5.1", "试用", "有序批次、局部重算和独立重开"),
-        *((action, "0.1.0", "冻结", title) for action, title in ACTIONS.items())]
+        ("pinpoint", "view-mark/1", "只读", ACTIONS["pinpoint"]),
+        *((action, "0.1.0", "冻结", title) for action, title in ACTIONS.items() if action != "pinpoint")]
     for action, version, status, label in editions:
         rows.append(dict(action_id="sculpt." + action, cli_command="sculpt " + action,
                          version=version, status=status, label=label))

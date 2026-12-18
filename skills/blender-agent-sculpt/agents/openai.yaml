@@ -1,4 +1,4 @@
 interface:
   display_name: "Blender 控制网格精修"
-  short_description: "按参考查询控制网格，保护相邻结构，批量改形并复核细分表面"
+  short_description: "从反馈图定位到控制网格，保护相邻结构，批量改形并复核细分表面"
   default_prompt: "请用 $blender-agent-sculpt 检查工作副本，按参考辨认目标与相邻层。先查询和预演，核对允许区、实际移动与固定点。获准应用后检查独立重开结果和细分轮廓。"

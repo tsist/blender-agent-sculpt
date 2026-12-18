@@ -30,8 +30,8 @@ def diagram(obj, source, marks, report, selection, moved=(), outside=()):
         start = core.read(orig.polygons, "loop_start")
         def positions(ids):
             incident = np.logical_or.reduceat(np.isin(src, ids), start)
-            return mids[incident[mapping]]
-        mode = "细分后与允许点相邻的面中心，含背面。彩点表示控制范围，不能当作实际位移。"
+            return mids[(mapping >= 0) & incident[mapping]]
+        mode = "求值后与控制点相邻、可追溯的面中心，含背面。省略遮罩切边生成面。彩点仅表示控制范围。"
     else:
         def positions(ids):
             return points[list(ids)]

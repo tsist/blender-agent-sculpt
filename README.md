@@ -6,6 +6,8 @@
 
 [下载发布包](https://github.com/tsist/blender-agent-sculpt/releases/tag/v0.2.0) · [配套技能](skills/blender-agent-sculpt/SKILL.md) · [验证范围](docs/VALIDATION.md) · [版本说明](CHANGELOG.md)
 
+**main 新增 [反馈图定位与回显](skills/blender-agent-sculpt/references/view-mark.md)**。使用当前源码和配套 [blenderctl](https://github.com/tsist/blenderctl) 的真实视口报告。运行 `./blenderctl.ps1 sculpt pinpoint --manifest <请求.json>`，先看原图上的落点与遮挡，再核对雕刻保护区或硬表面控制面。全程只读。下列 v0.2.0 下载包尚无此命令。
+
 ## 选一种入口
 
 | 需要做的事 | 入口 | 可用范围 |

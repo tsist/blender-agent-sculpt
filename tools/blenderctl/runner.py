@@ -125,8 +125,20 @@ def perform(job, blender, stamp, request, launch, guards):
         action = command.split(".")[1]
         check(Path(desc["file"]) == job / ("sculpt-" + action + ".json"), "Unexpected report path")
         doc = read_json(desc["file"], expected_sha256=desc["expected_sha256"])
-        check(doc["action"] == action and doc["implementation_sha256"] == sculpt.implementation(action)
-              and all(doc.get(k) == v for k, v in params["manifest"].items()), "Unexpected report contents")
+        check(doc["action"] == action and doc["implementation_sha256"] == sculpt.implementation(action),
+              "Unexpected report implementation")
+        if action == "pinpoint":
+            check(doc["schema"] == "blender.view-mark/1" and doc["request"] == params["manifest"]
+                  and doc["status"]["edit_authorized"] is False
+                  and all(data.get(k) == v for k, v in doc["status"].items()),
+                  "Unexpected view-mark receipt")
+            for key, filename in (("echo_image", "echo.png"), ("selection_image", "selection.png")):
+                if key in doc or key in data:
+                    path = job / filename
+                    check(doc[key] == data[key] == dict(file=str(path), expected_sha256=digest(path)),
+                          "Unexpected view-mark overlay")
+        else:
+            check(all(doc.get(k) == v for k, v in params["manifest"].items()), "Unexpected report contents")
         if action in {"edit", "redo", "pose", "repair", "migrate"}:
             sculpt.accept_candidate(request, job, data, checkpoint)
         else:
