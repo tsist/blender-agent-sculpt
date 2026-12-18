@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+id = "agent_sculpt_workflow"
+version = "0.1.0"
+name = "Agent Sculpt · 局部精修"
+tagline = "交接局部修改范围，复核保护区与可调候选"
+maintainer = "tsist"
+website = "https://github.com/tsist/blender-agent-sculpt"
+type = "add-on"
+tags = ["Mesh", "Sculpt"]
+blender_version_min = "5.3.0"
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Read handoff records and create separate review snapshots"
+
+clipboard = "Copy the local handoff directory when requested"
