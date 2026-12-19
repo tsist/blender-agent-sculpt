@@ -26,6 +26,7 @@ COMMAND = "sculpt.batch"
 MAX_BLEND = 4096 << 20
 MAX_RECORD = 256 << 20
 MAX_MANIFEST = 12 << 20
+LINUX_MODES = ("query", "preview", "apply", "replay", "undo")
 MODES = {
     "query": (set(), {"query"}),
     "preview": ({"recipe"}, set()),

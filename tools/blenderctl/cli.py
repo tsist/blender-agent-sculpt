@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from protocol import ROOT, SCHEMA, Failure, atomic_json, digest, envelope, read_json, timeout_value
 from sculpt_actions import ACTIONS
+import batch_contract as batch
 from batch_contract import launch_binding
 from runner import normalize, supervise
 
@@ -34,7 +35,7 @@ def discover():
                          version=version, status=status, label=label))
     linux = sys.platform == "linux"
     if linux:
-        rows = [dict(rows[0], status="isolated", label="同拓扑查询、预演和另存候选", modes=["query", "preview", "apply"])]
+        rows = [dict(rows[0], status="isolated", label="同拓扑查询、预演、另存候选、重放和撤回", modes=list(batch.LINUX_MODES))]
     return envelope("discover", data=dict(
         platform="Linux x86-64" if linux else "Windows x64", selected_blender=dict(version="5.3.0", build="02f0899d78e3"),
         actions=dict(product="sculpt", matched=len(rows), items=rows)))
@@ -122,15 +123,15 @@ def execute():
         return inspect_job(args)
     timeout_value(args.timeout)
     if sys.platform == "linux" and (args.background or (args.product, args.action) != ("sculpt", "batch")):
-        raise Failure("UNSUPPORTED", "Linux supports synchronous sculpt batch query, preview and apply only")
+        raise Failure("UNSUPPORTED", "Linux supports synchronous sculpt batch only")
     if args.action == "studio":
         return session(args, rest)
     exe = blender()
     command = args.product + "." + args.action
     require(args.manifest.stat().st_size <= 12 << 20, "Manifest exceeds 12 MiB")
     params = normalize(dict(manifest=read_json(args.manifest)), command)
-    if sys.platform == "linux" and params["manifest"]["mode"] not in ("query", "preview", "apply"):
-        raise Failure("UNSUPPORTED", "Linux sculpt batch does not support replay or undo")
+    if sys.platform == "linux" and params["manifest"]["mode"] not in batch.LINUX_MODES:
+        raise Failure("UNSUPPORTED", "This batch mode is not enabled on Linux")
     request = dict(schema_version=SCHEMA, command=command, params=params)
     launch = dict(timeout=args.timeout, submitted=time.time(), **launch_binding(request))
     name = uuid.uuid4().hex

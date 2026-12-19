@@ -123,8 +123,8 @@ def perform(job, blender, stamp, request, launch, guards):
     check(request["schema_version"] == SCHEMA and launch_binding_ok(request, launch), "Stale request")
     deadline = launch["submitted"] + timeout_value(launch["timeout"])
     if sys.platform == "linux" and (command != batch.COMMAND
-                                     or params["manifest"]["mode"] not in ("query", "preview", "apply")):
-        raise Failure("UNSUPPORTED", "Linux sculpt supports query, preview and signed apply only")
+                                     or params["manifest"]["mode"] not in batch.LINUX_MODES):
+        raise Failure("UNSUPPORTED", "Linux sculpt supports synchronous batch only")
 
     def checkpoint():
         if sys.platform == "linux":

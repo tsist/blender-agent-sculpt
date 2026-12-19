@@ -69,11 +69,17 @@ def main():
                     "--offline-mode", "--python-exit-code", "23", str(candidate),
                     "--python-expr", probe],
                    check=True, timeout=120)
-    before = set(jobs.iterdir())
-    batch("replay", dict(base, mode="replay", history=applied["report"]), error="UNSUPPORTED")
-    assert set(jobs.iterdir()) == before, "Unsupported mode must not create a job"
+    replay = batch("replay", dict(base, mode="replay", history=applied["report"]))
+    verify_save(replay, MOVED)
+    undone = batch("undo", dict(base, mode="undo", history=applied["report"]))
+    verify_save(undone, ORIGINAL)
+    assert len({applied["candidate"]["file"], replay["candidate"]["file"], undone["candidate"]["file"]}) == 3
+    bad_history = dict(applied["report"], expected_sha256="0" * 64)
+    old_candidates = set(jobs.rglob("batch-candidate.blend"))
+    batch("wrong-history", dict(base, mode="replay", history=bad_history), error="CONFLICT")
+    assert set(jobs.rglob("batch-candidate.blend")) == old_candidates
     assert hashlib.sha256(source.read_bytes()).hexdigest() == expected
-    print("PASS: Linux query, preview, apply, protected source and published candidate reopen")
+    print("PASS: Linux query, preview, apply, replay, undo, protected source and published candidate reopen")
 
 
 if __name__ == "__main__":
