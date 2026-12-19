@@ -35,7 +35,7 @@ def _save(job, obj, expected, evaluated, code):
                str(Path(__file__).with_name("cold.py")), "--", str(job)]
     with (job / "batch-cold.log").open("xb") as log:
         run = subprocess.run(command, cwd=str(job), stdin=subprocess.DEVNULL, stdout=log,
-                             stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW,
+                             stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
                              check=False, timeout=300)
     path = job / "batch-cold.json"
     cold = read_json(path) if path.is_file() else {}

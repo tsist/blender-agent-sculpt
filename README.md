@@ -25,6 +25,23 @@
 - **已有工具，只装技能**　解压 [blender-agent-sculpt-skill-0.2.0.zip](https://github.com/tsist/blender-agent-sculpt/releases/download/v0.2.0/blender-agent-sculpt-skill-0.2.0.zip)，将整个 `skills/blender-agent-sculpt` 复制到代理可发现的技能目录，保留同包的许可和声明。技能不包含 Blender 和命令行。
 - [SHA256SUMS.txt](https://github.com/tsist/blender-agent-sculpt/releases/download/v0.2.0/SHA256SUMS.txt) 给出三个文件的 SHA-256。下载后可用 `Get-FileHash -Algorithm SHA256 -LiteralPath <压缩包路径>` 核对。
 
+## Linux x86-64：查询、预演、另存与撤回
+
+在 Linux Blender 5.3.0（`02f0899d78e3`）上直接用 Python 启动，
+不用 PowerShell 或安装扩展。使用可信、独立保存的本地工程，指定预期 SHA-256。
+Linux 接口开放同步 `sculpt batch` 的 `query`、`preview`、`apply`、`replay` 和 `undo`。预演计算变形、
+验证选区并产生签名，但不写 Blend 文件。用原预演签名对无外部依赖的可信工程执行
+`apply`，经第二个 Blender 进程重开后才发布新作业中的 `batch-candidate.blend`，
+保持原件和已有输出不变。作业目录必须在支持 Linux 文件租约、`O_TMPFILE` 和
+`/proc/self/fd` 描述符硬链接的本地文件系统。重放与撤回复用当前工具下核验过的原始回执，
+并分别另存独立候选；不改之前的作业。驻留工作台和现场交接仍走 Windows。
+
+```sh
+export BLENDER_EXE=/absolute/path/to/blender
+python3 -B tools/blenderctl/cli.py discover --product sculpt --actions
+python3 -B tests/linux_batch_preview.py /absolute/path/to/new-evidence-directory
+```
+
 ## 首次运行
 
 在解压后的 `blender-agent-sculpt` 根目录打开 PowerShell 7，选择受信任的 Blender 安装。启动器默认使用该安装随附的 Python。变量仅对当前进程和之后启动的子进程生效。

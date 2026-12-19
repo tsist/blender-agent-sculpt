@@ -1,4 +1,5 @@
 """Disk-only public batch worker. Launched by blenderctl in a fresh background process."""
+import sys
 import time
 import bpy
 from batch_contract import implementation, normalize
@@ -11,6 +12,9 @@ from .mesh import require
 
 def execute(m, job, code):
     open_source(m["source"])
+    if sys.platform == "linux" and m["mode"] in ("apply", "replay", "undo"):
+        require(not bpy.data.libraries and not bpy.utils.blend_paths(absolute=True, packed=False, local=False),
+                "Linux saved candidates require a self-contained local project without external dependencies")
     obj = core.target(m["object"])
     snapshot = core.snapshot(obj)
     key = adapter.target_id(snapshot, m["source"])

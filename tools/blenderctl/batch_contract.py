@@ -4,10 +4,21 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 
 from protocol import Failure, ROOT, SCHEMA, digest, read_json
 from exchange_contract import descriptor
-from filesystem import FileGuard
+if sys.platform == "linux":
+    from linux_file_guard import LinuxFileGuard
+
+    class FileGuard(LinuxFileGuard):
+        @property
+        def size(self):
+            self.check()
+            return os.fstat(self.handle).st_size
+
+else:
+    from filesystem import FileGuard
 from node_contract import FILE
 from scene_contract import validate
 
@@ -15,6 +26,7 @@ COMMAND = "sculpt.batch"
 MAX_BLEND = 4096 << 20
 MAX_RECORD = 256 << 20
 MAX_MANIFEST = 12 << 20
+LINUX_MODES = ("query", "preview", "apply", "replay", "undo")
 MODES = {
     "query": (set(), {"query"}),
     "preview": ({"recipe"}, set()),
@@ -203,8 +215,13 @@ def accept(request, launch, job, data, guards, checkpoint):
     sha = _report(job, request["params"]["manifest"], data, guards, checkpoint)
     if sha is None:
         return
-    with FileGuard(job / "unverified.blend", renameable=True) as pending:
+    linux = sys.platform == "linux"
+    with FileGuard(job / "unverified.blend", renameable=not linux) as pending:
         _require(0 < pending.size <= MAX_BLEND and pending.sha256(checkpoint) == sha,
                  "Pending batch file and cold fingerprint differ")
         checkpoint()
-        pending.rename_new(job / "batch-candidate.blend")
+        if linux:
+            from linux_publish import publish
+            publish(job, pending, sha, checkpoint)
+        else:
+            pending.rename_new(job / "batch-candidate.blend")

@@ -23,6 +23,7 @@ skills/blender-agent-sculpt/scripts/sculpt_paths.py
 skills/blender-agent-sculpt/scripts/seat_fit.py
 skills/blender-agent-sculpt/scripts/sheet_plan.py
 tests/grid_fixture.py
+tests/linux_batch_preview.py
 tests/pinpoint_smoke.py
 tests/smoke.py
 tests/test_adaptive.py
@@ -30,6 +31,7 @@ tests/test_edges.py
 tests/test_exit_policy.py
 tests/test_fields.py
 tests/test_fit_strength.py
+tests/test_linux_publish.py
 tests/test_mark_alignment.py
 tests/test_paths.py
 tests/test_plan_helpers.py
@@ -71,6 +73,8 @@ tools/blenderctl/batch_contract.py
 tools/blenderctl/cli.py
 tools/blenderctl/exchange_contract.py
 tools/blenderctl/filesystem.py
+tools/blenderctl/linux_file_guard.py
+tools/blenderctl/linux_publish.py
 tools/blenderctl/fit_job_win.py
 tools/blenderctl/node_contract.py
 tools/blenderctl/protocol.py
