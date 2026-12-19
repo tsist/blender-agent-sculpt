@@ -34,7 +34,7 @@ def discover():
                          version=version, status=status, label=label))
     linux = sys.platform == "linux"
     if linux:
-        rows = [dict(rows[0], status="read-only", label="同拓扑查询、只读预演", modes=["query", "preview"])]
+        rows = [dict(rows[0], status="isolated", label="同拓扑查询、预演和另存候选", modes=["query", "preview", "apply"])]
     return envelope("discover", data=dict(
         platform="Linux x86-64" if linux else "Windows x64", selected_blender=dict(version="5.3.0", build="02f0899d78e3"),
         actions=dict(product="sculpt", matched=len(rows), items=rows)))
@@ -122,15 +122,15 @@ def execute():
         return inspect_job(args)
     timeout_value(args.timeout)
     if sys.platform == "linux" and (args.background or (args.product, args.action) != ("sculpt", "batch")):
-        raise Failure("UNSUPPORTED", "Linux supports synchronous sculpt batch query and preview only")
+        raise Failure("UNSUPPORTED", "Linux supports synchronous sculpt batch query, preview and apply only")
     if args.action == "studio":
         return session(args, rest)
     exe = blender()
     command = args.product + "." + args.action
     require(args.manifest.stat().st_size <= 12 << 20, "Manifest exceeds 12 MiB")
     params = normalize(dict(manifest=read_json(args.manifest)), command)
-    if sys.platform == "linux" and params["manifest"]["mode"] not in ("query", "preview"):
-        raise Failure("UNSUPPORTED", "Linux sculpt batch cannot publish a working copy")
+    if sys.platform == "linux" and params["manifest"]["mode"] not in ("query", "preview", "apply"):
+        raise Failure("UNSUPPORTED", "Linux sculpt batch does not support replay or undo")
     request = dict(schema_version=SCHEMA, command=command, params=params)
     launch = dict(timeout=args.timeout, submitted=time.time(), **launch_binding(request))
     name = uuid.uuid4().hex

@@ -1,4 +1,4 @@
-"""Guarded Linux batch smoke, using the product's public CLI and synthetic grid."""
+"""Guarded Linux batch query, preview and apply smoke, using the product's public CLI and synthetic grid."""
 import argparse
 import hashlib
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from smoke import CONFIG, DELTA, MOVED, ORIGINAL, ROOT, report
+from smoke import CONFIG, DELTA, MOVED, ORIGINAL, ROOT, report, verify_save
 
 
 def main():
@@ -37,24 +37,43 @@ def main():
             assert p.returncode != 0 and result["error"]["code"] == error, result
             return
         assert p.returncode == 0 and result["ok"], result
-        return report(result["data"]["report"])["result"]
+        return result["data"]
 
-    result = batch("query", dict(base, mode="query", query={"regions": CONFIG["regions"]}))
+    data = batch("query", dict(base, mode="query", query={"regions": CONFIG["regions"]}))
+    result = report(data["report"])["result"]
     assert not result["blocked"] and result["snapshot"]["identity"]["hashes"]["position"] == ORIGINAL
     control = dict(id="lift", kind="grab", seeds=[4], radius_mm=0, delta_mm=DELTA)
     recipe = dict(CONFIG, controls=[control], target=result["target"])
-    preview = batch("preview", dict(base, mode="preview", recipe=recipe))
+    data = batch("preview", dict(base, mode="preview", recipe=recipe))
+    preview = report(data["report"])["result"]
     assert preview["ready"] and preview["coverage"]["moved"] == [4], preview
     assert preview["geometry_sha256"] == MOVED
-    before = set(jobs.iterdir())
-    batch("apply", dict(base, mode="apply", recipe=recipe, signature=preview["signature"]),
-          error="UNSUPPORTED")
-    assert set(jobs.iterdir()) == before, "Unsupported mode must not create a job"
+    signature = preview["signature"]
+    wrong = ("0" if signature[0] != "0" else "1") + signature[1:]
+    batch("wrong-signature", dict(base, mode="apply", recipe=recipe, signature=wrong),
+          error="VALIDATION_FAILED")
     bad = dict(base, mode="query", source=dict(base["source"], expected_sha256="0" * 64))
     batch("wrong-sha", bad, error="CONFLICT")
-    assert not list(jobs.rglob("*.blend"))
+    assert not list(jobs.rglob("*.blend")), "A read-only or rejected request saved a Blender file"
+
+    applied = batch("apply", dict(base, mode="apply", recipe=recipe, signature=signature))
+    verify_save(applied, MOVED)
+    candidate = Path(applied["candidate"]["file"])
+    assert candidate != source
+    assert hashlib.sha256(candidate.read_bytes()).hexdigest() == applied["candidate"]["expected_sha256"]
+    probe = ("import bpy,hashlib,struct; "
+             "o=bpy.data.objects['Grid']; "
+             "h=hashlib.sha256(b''.join(struct.pack('<3f', *v.co) for v in o.data.vertices)); "
+             f"assert h.hexdigest() == {MOVED!r}")
+    subprocess.run([executable, "--background", "--factory-startup", "--disable-autoexec",
+                    "--offline-mode", "--python-exit-code", "23", str(candidate),
+                    "--python-expr", probe],
+                   check=True, timeout=120)
+    before = set(jobs.iterdir())
+    batch("replay", dict(base, mode="replay", history=applied["report"]), error="UNSUPPORTED")
+    assert set(jobs.iterdir()) == before, "Unsupported mode must not create a job"
     assert hashlib.sha256(source.read_bytes()).hexdigest() == expected
-    print("PASS: guarded Linux query and 0.5 mm preview; rejected apply and wrong SHA")
+    print("PASS: Linux query, preview, apply, protected source and published candidate reopen")
 
 
 if __name__ == "__main__":

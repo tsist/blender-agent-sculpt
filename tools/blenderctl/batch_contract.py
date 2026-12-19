@@ -214,8 +214,13 @@ def accept(request, launch, job, data, guards, checkpoint):
     sha = _report(job, request["params"]["manifest"], data, guards, checkpoint)
     if sha is None:
         return
-    with FileGuard(job / "unverified.blend", renameable=True) as pending:
+    linux = sys.platform == "linux"
+    with FileGuard(job / "unverified.blend", renameable=not linux) as pending:
         _require(0 < pending.size <= MAX_BLEND and pending.sha256(checkpoint) == sha,
                  "Pending batch file and cold fingerprint differ")
         checkpoint()
-        pending.rename_new(job / "batch-candidate.blend")
+        if linux:
+            from linux_publish import publish
+            publish(job, pending, sha, checkpoint)
+        else:
+            pending.rename_new(job / "batch-candidate.blend")
