@@ -32,13 +32,16 @@ def discover():
     for action, version, status, label in editions:
         rows.append(dict(action_id="sculpt." + action, cli_command="sculpt " + action,
                          version=version, status=status, label=label))
+    linux = sys.platform == "linux"
+    if linux:
+        rows = [dict(rows[0], status="read-only", label="同拓扑查询、只读预演", modes=["query", "preview"])]
     return envelope("discover", data=dict(
-        platform="Windows x64", selected_blender=dict(version="5.3.0", build="02f0899d78e3"),
+        platform="Linux x86-64" if linux else "Windows x64", selected_blender=dict(version="5.3.0", build="02f0899d78e3"),
         actions=dict(product="sculpt", matched=len(rows), items=rows)))
 
 
 def parse():
-    p = argparse.ArgumentParser(description="Agent Sculpt | Windows Blender 5.3.0")
+    p = argparse.ArgumentParser(description="Agent Sculpt | Blender 5.3.0")
     p.add_argument("--jobs-dir", type=Path, default=ROOT / "runtime" / "jobs")
     p.add_argument("--timeout", type=int, default=300, help="Seconds")
     p.add_argument("--async", dest="background", action="store_true",
@@ -70,8 +73,11 @@ def parse():
 
 def blender():
     exe = Path(os.environ.get("BLENDER_EXE", ""))
-    require(os.name == "nt" and exe.is_absolute() and exe.is_file()
-            and exe.name.lower() == "blender.exe", "Set BLENDER_EXE to an absolute Blender 5.3.0 blender.exe path")
+    name = "blender" if sys.platform == "linux" else "blender.exe"
+    require((os.name == "nt" or (sys.platform == "linux" and os.uname().machine == "x86_64"))
+            and exe.is_absolute() and exe.is_file() and exe.name.lower() == name
+            and (os.name == "nt" or os.access(exe, os.X_OK)),
+            f"Set BLENDER_EXE to an absolute Blender 5.3.0 {name} executable")
     return exe.resolve()
 
 
@@ -115,17 +121,21 @@ def execute():
     if args.product == "job":
         return inspect_job(args)
     timeout_value(args.timeout)
+    if sys.platform == "linux" and (args.background or (args.product, args.action) != ("sculpt", "batch")):
+        raise Failure("UNSUPPORTED", "Linux supports synchronous sculpt batch query and preview only")
     if args.action == "studio":
         return session(args, rest)
     exe = blender()
     command = args.product + "." + args.action
     require(args.manifest.stat().st_size <= 12 << 20, "Manifest exceeds 12 MiB")
     params = normalize(dict(manifest=read_json(args.manifest)), command)
+    if sys.platform == "linux" and params["manifest"]["mode"] not in ("query", "preview"):
+        raise Failure("UNSUPPORTED", "Linux sculpt batch cannot publish a working copy")
     request = dict(schema_version=SCHEMA, command=command, params=params)
     launch = dict(timeout=args.timeout, submitted=time.time(), **launch_binding(request))
     name = uuid.uuid4().hex
     job = args.jobs_dir.resolve() / name
-    job.mkdir(parents=True, exist_ok=False)
+    job.mkdir(mode=0o700, parents=True, exist_ok=False)
     atomic_json(job / "request.json", request)
     atomic_json(job / "launch.json", launch)
     stamp = digest(job / "launch.json")

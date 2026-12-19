@@ -1,6 +1,8 @@
 """Run one pinned local operation. Never use caller-supplied script paths as commands."""
 from contextlib import ExitStack
 import os
+import signal
+import subprocess
 from pathlib import Path
 import sys
 import time
@@ -43,8 +45,6 @@ def normalize(params, command):
 
 
 def run_blender(job, blender, checkpoint, deadline, request_hash):
-    from fit_job_win import Tree
-    from exit_policy import exit_unix, process_exit
     cmd = [blender, "--background", "--factory-startup", "--disable-autoexec", "--offline-mode",
            "--threads", "1", "--python-exit-code", "23", "--python", HERE / "worker.py",
            "--", job, request_hash]
@@ -55,6 +55,10 @@ def run_blender(job, blender, checkpoint, deadline, request_hash):
     temp.mkdir()
     env.update(BLENDER_EXE=str(blender), BLENDER_AGENT_SCULPT_ROOT=str(ROOT),
                TEMP=str(temp), TMP=str(temp), TMPDIR=str(temp))
+    if sys.platform == "linux":
+        return run_linux(job, cmd, env, checkpoint, deadline)
+    from fit_job_win import Tree
+    from exit_policy import exit_unix, process_exit
     with Tree(cmd, job, env) as proc:
         heartbeat = 0.
         while proc.poll(75) is None:
@@ -75,13 +79,57 @@ def run_blender(job, blender, checkpoint, deadline, request_hash):
     return read_json(job / "worker.json")
 
 
+def run_linux(job, cmd, env, checkpoint, deadline):
+    """Bound and reap one background Blender; do not use Windows process identity."""
+    with (job / "worker.log").open("xb") as log:
+        with subprocess.Popen(cmd, cwd=job, env=env, start_new_session=True,
+                              stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT) as proc:
+            try:
+                heartbeat = 0.0
+                while True:
+                    checkpoint()
+                    try:
+                        rc = proc.wait(timeout=0.075)
+                        break
+                    except subprocess.TimeoutExpired:
+                        now = time.monotonic()
+                        if now >= heartbeat:
+                            atomic_json(job / "status.json", dict(
+                                state="running", pid=proc.pid, heartbeat_at=time.time()))
+                            heartbeat = now + 2
+                observed = time.time()
+                check(observed <= deadline, "Worker exit was not observed before the deadline")
+                checkpoint()
+                atomic_json(job / "exit.json", dict(
+                    pid=proc.pid, observed_at=observed, returncode=rc, deadline=deadline))
+                if rc != 0:
+                    failure = job / "worker-error.json"
+                    reason = read_json(failure) if failure.is_file() else {}
+                    raise Failure(reason.get("code", "WORKER_FAILED"),
+                                  reason.get("message", f"Blender exited with code {rc}"))
+                return read_json(job / "worker.json")
+            finally:
+                if proc.poll() is None:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    proc.wait()
+
+
 def perform(job, blender, stamp, request, launch, guards):
     command = request["command"]
     params = normalize(request["params"], command)
     check(request["schema_version"] == SCHEMA and launch_binding_ok(request, launch), "Stale request")
     deadline = launch["submitted"] + timeout_value(launch["timeout"])
+    if sys.platform == "linux" and (command != batch.COMMAND
+                                     or params["manifest"]["mode"] not in ("query", "preview")):
+        raise Failure("UNSUPPORTED", "Linux sculpt is restricted to read-only batch operations")
 
     def checkpoint():
+        if sys.platform == "linux":
+            from linux_file_guard import check_all_guards
+            check_all_guards()
         if (job / "cancel").exists():
             raise Failure("CANCELLED", "Cancellation requested")
         if time.time() > deadline:

@@ -4,10 +4,21 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 
 from protocol import Failure, ROOT, SCHEMA, digest, read_json
 from exchange_contract import descriptor
-from filesystem import FileGuard
+if sys.platform == "linux":
+    from linux_file_guard import LinuxFileGuard
+
+    class FileGuard(LinuxFileGuard):
+        @property
+        def size(self):
+            self.check()
+            return os.fstat(self.handle).st_size
+
+else:
+    from filesystem import FileGuard
 from node_contract import FILE
 from scene_contract import validate
 
