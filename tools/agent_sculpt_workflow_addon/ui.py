@@ -183,6 +183,9 @@ class ASW_OT_live(Operator):
         op = self.action
         try:
             if op=="capture":
+                from . import workbench
+                if workbench._current is not None:
+                    raise ValueError("请先结束多尺度雕刻")
                 if _current and _current.phase not in _TERMINAL:
                     raise ValueError("请先结束当前交接")
                 _stop_live()
@@ -280,13 +283,19 @@ def _lines(layout, text, width=210):
 
 
 class ASW_PT_main(Panel):
-    bl_label = "局部精修与复核"
+    bl_label = "旧版交接与复核"
     bl_idname = "ASW_PT_main"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
-    bl_category = "局部精修"
+    bl_category = "雕刻编辑"
+    bl_options = {'DEFAULT_CLOSED'}
+    bl_order = 80
 
     def draw(self, context):
+        from . import workbench
+        if workbench._current is not None:
+            self.layout.label(text="先结束多尺度雕刻再交接")
+            return
         layout, state = self.layout, _state()
         work = _current
         if not work or work.phase in _TERMINAL:

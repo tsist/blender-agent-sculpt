@@ -1,4 +1,4 @@
-"""Synthetic strips and edge deformation tests."""
+"""Run with the bundled interpreter, -B tests/sculpt_studio/test_edges.py."""
 import json
 from pathlib import Path
 import sys

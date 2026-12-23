@@ -1,8 +1,8 @@
 schema_version = "1.0.0"
 id = "agent_sculpt_workflow"
-version = "0.1.0"
-name = "Agent Sculpt · 局部精修"
-tagline = "交接局部修改范围，复核保护区与可调候选"
+version = "0.7.0"
+name = "Agent Sculpt · 雕刻编辑"
+tagline = "在视口选区与雕刻，随时调整、撤回、刚性跟随及检查截面"
 maintainer = "tsist"
 website = "https://github.com/tsist/blender-agent-sculpt"
 type = "add-on"
@@ -12,5 +12,7 @@ license = ["SPDX:GPL-3.0-or-later"]
 
 [permissions]
 files = "Read handoff records and create separate review snapshots"
-
 clipboard = "Copy the local handoff directory when requested"
+
+[build]
+paths_exclude_pattern = ["__pycache__/", "*.pyc", ".*"]

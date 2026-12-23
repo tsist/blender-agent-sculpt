@@ -5,9 +5,110 @@ Followers have absolute translation, and interpolate into the surrounding
 coordinated field. Only explicit additive recipes sum displacements.
 """
 from dataclasses import dataclass
+from . import symmetry
 import numpy as np
 
 from .mesh import Regions, bounds, fields, ids, name, number, radius, require, sequence, unit, vector
+
+
+def _surface_components(n, triangles):
+    """Label connected surface islands without treating a loose edge as a bridge."""
+    owner = np.arange(n, dtype=np.int32)
+    while True:
+        labels = owner[triangles]
+        root, leaf = labels.min(1), labels.max(1)
+        if np.array_equal(root, leaf):
+            return owner
+        np.minimum.at(owner, leaf, root)
+        while not np.array_equal(owner, owner[owner]):
+            owner = owner[owner]
+
+
+def _pierced(start, delta):
+    """Opposite starting/ending sides, with a crossing inside the moving triangle.
+
+    Each row holds the triangle relative to the vertex under test, in mm.
+    Deliberate scope: a bracketed passage, not tangency, a coplanar slide or
+    an even number of passages. Test the face itself, not its infinite plane.
+    """
+    def side(v):
+        normal = np.cross(v[:, 1]-v[:, 0], v[:, 2]-v[:, 0])
+        return np.einsum('ij,ij->i', normal, v[:, 0]), normal
+
+    a, n0 = side(start)
+    b, n1 = side(start + delta)
+    pairs = np.flatnonzero(((a > 0) != (b > 0)) &
+                           (abs(a) > 1e-8*np.linalg.norm(n0, axis=1)) &
+                           (abs(b) > 1e-8*np.linalg.norm(n1, axis=1)))
+    if not len(pairs):
+        return pairs
+    start, delta = start[pairs], delta[pairs]
+    lo, hi = np.zeros(len(pairs)), np.ones(len(pairs))
+    positive = a[pairs] > 0
+    # Relative motion of a deforming triangle need not have constant velocity
+    # along its normal. Refine only signed crossings from the broad phase.
+    for _ in range(40):
+        t = (lo+hi)*.5
+        v = start + t[:, None, None]*delta
+        signed, normal = side(v)
+        first = (signed > 0) == positive
+        lo[first], hi[~first] = t[first], t[~first]
+    area2 = np.einsum('ij,ij->i', normal, normal)
+    edges = np.cross(v, np.roll(v, -1, axis=1))
+    bary = np.einsum('ijk,ik->ij', edges, normal)
+    return pairs[(area2 > 0) & (bary.min(1) >= -1e-8*area2)]
+
+
+def layer_crossing(c, triangles, delta):
+    """First detached layer that crosses a control face on a straight edit.
+
+    Both sheets may move. Limit pairs to overlapping swept boxes and distinct
+    islands, with bounded working sets even for a large full-body edit. This
+    supplements endpoint tests, not a continuous edge/edge collision solver.
+    """
+    labels = _surface_components(c.n, triangles)
+    islands = labels[triangles[:, 0]]
+    if len(islands) < 2 or (islands == islands[0]).all():
+        return None
+    moving = np.any(delta != 0, axis=1)
+    used = np.unique(triangles)
+    p, q = c.p, c.p + delta
+    low, high = np.minimum(p, q), np.maximum(p, q)
+    left, right = low[triangles].min(1), high[triangles].max(1)
+    changing = moving[triangles].any(1)
+
+    def visit(vertices, faces):
+        if not len(vertices) or not len(faces):
+            return None
+        a, b = low[vertices].min(0), high[vertices].max(0)
+        keep = (left[faces] <= b).all(1) & (right[faces] >= a).all(1)
+        if (labels[vertices] == labels[vertices[0]]).all():
+            keep &= islands[faces] != labels[vertices[0]]
+        faces = faces[keep]
+        if not len(faces):
+            return None
+        if len(vertices) > 32:
+            dim = np.argmax(b-a)
+            half = len(vertices)//2
+            order = np.argpartition(low[vertices, dim]+high[vertices, dim], half)
+            return visit(vertices[order[:half]], faces) or visit(vertices[order[half:]], faces)
+        for offset in range(0, len(faces), 512):
+            block = faces[offset:offset+512]
+            i, j = np.nonzero((labels[vertices, None] != islands[block]) &
+                              (low[vertices, None] <= right[block]).all(2) &
+                              (high[vertices, None] >= left[block]).all(2))
+            if not len(i):
+                continue
+            v, f = vertices[i], block[j]
+            tri = triangles[f]
+            hit = _pierced(p[tri]-p[v, None], delta[tri]-delta[v, None])
+            if len(hit):
+                k = hit[0]
+                return dict(vertex=int(v[k]), support_triangle=int(f[k]))
+        return None
+
+    return (visit(used[moving[used]], np.arange(len(triangles))) or
+            visit(used[~moving[used]], np.flatnonzero(changing)))
 
 
 def falloff(distance, reach, curve):
@@ -254,7 +355,7 @@ def protection(c, regions, spec):
 def solve(c, spec, *, omit=()):
     """Return proposed world-space displacements, the allowed domain and a provenance report."""
     fields(spec, ("target", "regions", "allow", "controls", "max_mm"),
-           ("fixed", "masks", "mix", "conflict", "max_stretch", "trace"))
+           ("fixed", "masks", "mix", "conflict", "max_stretch", "trace", "symmetry_x"))
     name(spec["target"])
     number(spec["max_mm"], 1e-9)
     number(spec.get("max_stretch", 1.5), 1., 10.)
@@ -320,6 +421,18 @@ def solve(c, spec, *, omit=()):
     displacement *= (1. - mask[:, None])
     require(np.isfinite(displacement).all() and not displacement[~domain].any(),
             "Nonfinite displacement or protection breach")
+    mirror_x = symmetry.enabled(c, spec)
+    if mirror_x:
+        rows, delta = symmetry.mirror(c, np.flatnonzero(hits), displacement[hits], domain, mask,
+                                      rigid=np.flatnonzero(rigid))
+        displacement[rows] = delta
+        hits[rows] = True
+        if rigid.any():
+            require(np.allclose(displacement[rigid], hard[rigid], atol=1e-9, rtol=0.),
+                    "X mirror would change a requested rigid translation")
+            peers = symmetry.partners(c)[rigid]
+            require((peers >= 0).all(), "Unresolved rigid X mirror")
+            rigid[peers] = True
     diagnostics = {}
     for record in summary:
         diagnostics[record["id"]] = record
@@ -342,7 +455,7 @@ def solve(c, spec, *, omit=()):
                     id=f.key, weight=float(f.weight[k]), anchor=bool(f.anchor[k]),
                     vector_mm=f.displacement[k].tolist()))
     # Quantization is applied by the Blender adapter; report predicted and actual separately.
-    report = dict(regions=regions.summary(False), controls=summary, mix=mix,
+    report = dict(regions=regions.summary(False), controls=summary, mix=mix, symmetry_x=mirror_x,
                   allowed=np.flatnonzero(domain).tolist(), fixed_inside=np.flatnonzero(fixed & permitted).tolist(),
                   covered=np.flatnonzero(hits).tolist(), requested_count=int(permitted.sum()),
                   overlap=np.flatnonzero(overlap).tolist(), split=np.flatnonzero(split).tolist(),

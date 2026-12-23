@@ -9,9 +9,9 @@ import bpy
 from protocol import atomic_json, digest, read_json
 from sculpt_cold import eval_state
 from agent_sculpt_workflow_addon import core, coverage, surface
-from . import adapter
+from . import adapter, symmetry
 from .mesh import require
-from .solver import solve
+from .solver import layer_crossing, solve
 
 
 def _sha(points):
@@ -29,7 +29,8 @@ def _save(job, obj, expected, evaluated, code):
     sha = digest(staging)
     atomic_json(job / "batch-preflight.json", dict(
         pid=os.getpid(), object=obj.name, build=bpy.app.build_hash.decode(), sha256=sha, context=context,
-        implementation_sha256=code, expected=expected, evaluated=evaluated))
+        implementation_sha256=code, expected=expected, evaluated=evaluated,
+        edit_mirror_x=bool(obj.data.use_mirror_x)))
     command = [bpy.app.binary_path, "--background", "--factory-startup", "--disable-autoexec",
                "--offline-mode", "--threads", "1", "--python-exit-code", "23", "--python",
                str(Path(__file__).with_name("cold.py")), "--", str(job)]
@@ -58,6 +59,8 @@ def _prediction(c, original, source, recipe, code, omit=()):
 
 def _assessment(obj, c, baseline, prediction, recipe, restore):
     signature, points, actual, proposed, domain, plan = prediction
+    if plan["symmetry_x"]:
+        plan["mirror_check"] = symmetry.validate(c, actual)
     # Existing exact-pair machinery checks all incident triangles against the entire mesh.
     check = coverage.compare(obj.data, baseline, points, plan["allowed"], obj.matrix_world,
                              mm_per_unit=core.millimeters())
@@ -81,6 +84,9 @@ def _assessment(obj, c, baseline, prediction, recipe, restore):
         reasons.append("incomplete_geometry_check")
     if not len(moved) and not restore:
         reasons.append("no_effect")
+    elif len(moved) and not check["affected_triangles"]:
+        # Loose vertices affect a raw position digest, never the control surface.
+        reasons.append("no_surface_effect")
     if check["maximum_mm"] > recipe["max_mm"]:
         reasons.append("displacement_limit")
     if growth > stretch or shrink * stretch < 1:
@@ -89,6 +95,13 @@ def _assessment(obj, c, baseline, prediction, recipe, restore):
         reasons.append("follow_quantization_above_one_micron")
     if restore and not np.array_equal(points, baseline):
         reasons.append("restore_failed")
+    if not reasons and not restore:
+        triangles = core.read(obj.data.loop_triangles, "vertices", 3)
+        crossing = layer_crossing(c, triangles, actual)
+        check["layer_guard"] = dict(scope="Detached control islands, linear vertex/face side changes",
+                                    crossing=crossing)
+        if crossing:
+            reasons.append("detached_layer_crossing")
     summary = dict(allowed=len(plan["allowed"]), covered=len(plan["covered"]), moved=len(moved),
                    fixed_max_mm=float(forbidden.max(initial=0.)), max_mm=check["maximum_mm"],
                    overlap=len(plan["overlap"]), conflicts_split=len(plan["split"]),
@@ -99,6 +112,8 @@ def _assessment(obj, c, baseline, prediction, recipe, restore):
     # their control loops and material slots so an agent can identify both sheets.
     pairs = check["new_pairs"] + check["old_pairs"] + check["removed_pairs"]
     tri_ids = set(check["flip_sample"] + check["degenerate_sample"])
+    if check.get("layer_guard", {}).get("crossing"):
+        tri_ids.add(check["layer_guard"]["crossing"]["support_triangle"])
     tri_ids.update(i for pair in pairs for i in pair)
     details = []
     for i in sorted(tri_ids):
@@ -147,6 +162,8 @@ def edit(m, job, code, obj, snapshot, cage, key):
     pre = eval_state(obj)
     require(pre["vertices"] > 0, "Empty evaluated surface")
     expected = snapshot["identity"] if restore else adapter.set_positions(obj, pred[1], snapshot["identity"])
+    if not restore:
+        require(obj.data.use_mirror_x, "Edit X mirror not enabled")
     post = eval_state(obj)
     require(post["witness"] == pre["witness"], "Changed evaluated topology, material or UV")
     require((post["position"] == pre["position"]) == restore,

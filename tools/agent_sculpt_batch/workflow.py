@@ -40,7 +40,7 @@ def run(command, params, job):
         atomic_json(out, report)
         info = dict(action="batch", mode=m["mode"], seconds=report["seconds"],
                     report=dict(file=str(out), expected_sha256=digest(out)), gui_state="not_observed")
-        for k in ("target", "blocked", "signature", "candidate", "cold_open", "cold_report", "summary", "ready"):
+        for k in ("target", "blocked", "signature", "candidate", "cold_open", "summary", "ready"):
             if k in result:
                 info[k] = result[k]
         return info

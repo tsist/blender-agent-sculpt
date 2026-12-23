@@ -29,6 +29,7 @@ def verify(job):
     require(Path(bpy.data.filepath).samefile(target) and core.context() == pre["context"],
             "Unexpected candidate or saved context")
     obj = core.target(pre["object"])
+    require(obj.data.use_mirror_x == pre["edit_mirror_x"], "Saved X mirror state differs")
     actual = identity.snapshot(obj)
     changed = identity.diff(pre["expected"], actual)
     require(not changed, "Cold protected identity differs: " + str(changed))
@@ -39,7 +40,8 @@ def verify(job):
     require(evaluated == pre["evaluated"], "Cold evaluated surface differs")
     require(sha == digest(target), "File changed during independent load")
     return dict(ok=True, pid=os.getpid(), action="batch", sha256=sha, build=pre["build"],
-                object=obj.name, control_sha256=actual["hashes"]["position"], evaluated=evaluated,
+                object=obj.name, edit_mirror_x=bool(obj.data.use_mirror_x),
+                control_sha256=actual["hashes"]["position"], evaluated=evaluated,
                 identity_sha256=core.digest(actual), protected_changes=changed)
 
 

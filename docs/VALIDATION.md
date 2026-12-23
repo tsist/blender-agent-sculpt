@@ -1,29 +1,24 @@
-# main 反馈图回归测试
+# 验证范围与边界（v0.7.0）
 
-[操作说明](../skills/blender-agent-sculpt/references/view-mark.md)使用配套视口拍摄自制九点网格。运行 [pinpoint_smoke.py](../tests/pinpoint_smoke.py) 检查命中与选区、改点后旧摘要失效、留出、背景、独立 `locate` 复取和跨边双面点选顺序，核实输入不变且无工程写出。另有 [合成截图裁切测试](../tests/test_mark_alignment.py)。真实聊天客户端、任意遮挡层和美术效果未由这些测试覆盖。
-
-# 首发验证范围
-
-验证环境为 Windows x64、PowerShell 7、Blender 5.3.0 构建 `02f0899d78e3`。命令行及现场交接严格核对构建。仅使用合成几何，不依赖额外资产。
+验证环境为 Windows x64、PowerShell 7、Blender 5.3.0 构建 `02f0899d78e3`。所有公开端到端测试均直接对解压后的独立发行包执行，仅使用脚本生成的合成几何，不依赖任何外部角色或私有资产。
 
 | 环节 | 检查的结果 |
 |---|---|
-| 单元测试 | 87 项。覆盖批处理、区域保护、沿边计算、邻层传递、受限减力、退出凭据及助手脚本 |
-| [合成网格完整流程](../tests/smoke.py) | 原文件保持不变。三行三列共 9 点，移动中点 0.5 毫米。错误签名被拒，未写出候选。应用、重放、整批撤回和常驻提交均由另一进程重开。控制点和求值摘要与预期一致 |
-| [批处理](../skills/blender-agent-sculpt/references/batch.md)与[常驻示例](../skills/blender-agent-sculpt/references/studio.md) | 在 20 毫米单面四边形上验证一个角点沿世界 Z 抬高 0.2 毫米。批处理、选边、重放、撤回和常驻提交可运行 |
-| 分离薄片 | 在同一物体上放置两个不共边的四边形，二级细分后用蒙版遮住小片。沿世界 Y 双向求交，25 个采样点间距均为 1.5 毫米。目标 0.8 毫米的方案只预演 4 个控制点，未提交。摘要不符的采样请求被拒 |
-| 扩展与界面 | 通过 Blender 扩展校验，安装到独立测试配置。隔离桌面中从未保存网格交出快照，后台定位、改形、交回、重新预览并复核。单层峰值 0.25 毫米，强度 75%。在测试场景应用并撤回，未另存原场景 |
+| 单元测试（`python -B -m unittest discover -s tests`） | 142 项全部通过。覆盖选区布尔过滤（`exclude_groups / require_groups / exclude_face_sets / exclude_materials / stop_crease`）、全笔刷中线护栏与安全间距、细部地标刚性跟随（双侧独立、平滑、孤岛、硬锁与零强度复位）、6 模式平滑、反馈图裁切对齐（`test_mark_alignment.py`）、批处理对称/穿层拦截、常驻沿边/区域场与退出凭据 |
+| [视口雕刻端到端实测](../tests/viewport_smoke.py) | 原文件保持不变。合成双峰带地标与侧翼网格：`open` 预设 `rigid_groups`、`view mode="rigid"` 渲染青色地标图、`select` 结合 `require_groups` 与 `exclude_groups`（侧翼位移 `0.000 mm`）、双侧 `scale`（`side_center: true`、`midline_clearance: 0.005`）加 `delta_diffuse` 平滑后，地标随主曲面外移 `12.9112 mm` 而内部最大距差仅 `0.000161 mm`；`audit` 控制笼与求值表面中线越界均为 `0`、左右对称差 `0.0 mm`；关细分平直着色态执行 `save` 自动暂撤复原并通过独立进程冷重开；`close` 干净回收会话与临时目录 |
+| [批处理与常驻会话端到端实测](../tests/smoke.py) | 原文件保持不变。3×3 共 9 顶点网格抬高中点 0.5 mm：拒绝错误签名且不写盘，应用、重放、撤回与常驻提交均通过独立进程冷重开，控制点与求值摘要与预期一致 |
+| [反馈图定位测试](../tests/pinpoint_smoke.py) | 保留 `main` 分支的只读反馈图定位、遮挡记录、选区预览及合成截图裁切测试（`test_mark_alignment.py`） |
+| Blender 扩展校验（`extension validate`） | `agent_sculpt_workflow-0.7.0.zip` 通过 Blender 5.3.0 官方扩展校验（`Success parsing TOML`，退出码 0），打包清单为 `scripts/release-files.txt`（全量 UTF-8 LF，生成确定性 `SHA256SUMS.txt`） |
 
 ## 如何判断是否成功
 
-1. 检查命令行返回码和 JSON 的 `ok`。查询时查看 `blocked`，预演时查看 `ready`。查询成功仍可能因为网格条件而无法写入。
-2. 对已提交的批处理读 `data.report` 引用的文件，并核对 `result.candidate`、`result.cold_open` 与 `result.cold_report`。常驻会话查 `last_commit` 的状态、候选、`cold` 和 `cold_open`。在途批次只以已确认的上一版为准。
-3. 将候选摘要与文件实际 SHA-256 对照。核实被移动的点和固定区，再在实际画面中看轮廓、薄层和细分效果。已过期的回执不能代替当前检查。
+1. 检查命令行退出码与返回 JSON 的 `ok` 字段。
+2. 视口雕刻 `save` 后核对 `source_protected: true`、`cold_open: true` 与返回的 `candidate`（含 `file` 和 `expected_sha256`）及 `cold_report`，必要时用 `audit` 复核跨键重叠、中线越界与原笼指标。
+3. 批处理与常驻会话核对 `report`、`candidate`、`cold_open` 与冷重开报告，将磁盘文件实际 SHA-256 与回执比对，再回到真实视口检查多角度受光与细分结果。
 
-## 限制
+## 已知限制
 
-- 首发只在上述构建实测。未验证其他操作系统、Blender 版本或任意分支构建。
-- 同拓扑入口对控制网格及受保护数据进行检查。细分后的全部碰撞、跨物体穿插、所有姿态和表情、形变中的接触与最终外观需要专项验证。
-- 可选面板的验证只覆盖上述单层往返。既有姿态、局部换面、原生笔刷及视图证据分支未在这次独立发行中全面复验。旧动作所需的特定视图报告须由兼容来源提供，发行版没有通用视口截图服务。
-- 常驻会话可以省去重复启动，但完整制作还包括选区、调参和观察。没有普遍提速承诺。
-- 未提供自动下载、自动更新或云端推理。工具依赖受信任的本地安装。需报告问题时，请尽量使用合成测试和去除私人路径后的错误信息。
+- 仅在上述 Windows x64 + Blender 5.3.0 构建 `02f0899d78e3` 实测，未验证其他操作系统或其他 Blender 版本。
+- 隔离桌面视口会话依赖 Windows `CreateDesktopW`；若外层运行环境通过受限 Job Object 强制随短命令结束回收子进程（`open` 返回 `job_isolated: false`），须在同一个常驻进程或单脚本中顺序执行 `open → ... → close`。
+- 独立冷重开仅验证受检控制网格、相对形态键与受保护元数据一致，不能替代最终造型审美、动作变形、跨物体碰撞或渲染材质验收。
+- 工具全程离线运行、无自动更新与云端推理，也不作为不可信 `.blend` 或脚本的安全沙箱。请仅在可信本地工作副本上操作，并保持作业目录私密。

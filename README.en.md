@@ -1,37 +1,52 @@
 # Blender Agent Sculpt
 
-Edit a local mesh within named regions and keep the original file intact. The default route previews an edit, binds the result to the source, recipe and code, then writes a separate candidate. A second Blender process reopens that file before it can be accepted.
+Edit character and organic control cages inside an isolated live Blender 5.3.0 viewport, storing every edit in a reversible relative shape key while keeping the original file untouched. Supports scale-preserving rigid-follow protection for fine landmarks, boolean vertex-group/face-set exclusions, all-brush midline anti-crossing barriers with configurable clearance, 6-mode smoothing, non-destructive view hiding, online geometry audits, and independent cold-reopen verification.
 
-**v0.2.0** · Windows x64 · Blender 5.3.0 build `02f0899d78e3` · PowerShell 7 · [GPL-3.0-or-later](LICENSE) · [中文](README.md)
+**v0.7.0** · Windows x64 · Blender 5.3.0 build `02f0899d78e3` · PowerShell 7 · [GPL-3.0-or-later](LICENSE) · [中文](README.md)
 
-[Get the release](https://github.com/tsist/blender-agent-sculpt/releases/tag/v0.2.0). The panel, agent instructions and reference recipes are primarily in Simplified Chinese. The command line uses JSON manifests and English operation names.
-
-**New on main** · [View-mark walkthrough](skills/blender-agent-sculpt/references/view-mark.md) (Chinese). Use this checkout for `./blenderctl.ps1 sculpt pinpoint --manifest <file.json>` and the companion [blenderctl](https://github.com/tsist/blenderctl) for `preview` with PNG hash and projection record v1. Inspect the echo before requesting a read-only sculpt region or control face preview. Regenerate receipts in the same checkout. This command is absent from the v0.2.0 downloads.
+[Download release](https://github.com/tsist/blender-agent-sculpt/releases/tag/v0.7.0) · [Agent skill](skills/blender-agent-sculpt/SKILL.md) · [Validation](docs/VALIDATION.md) · [Changelog](CHANGELOG.md)
 
 ## Quick start
 
-Extract `blender-agent-sculpt-0.2.0.zip` or clone this repository. Open PowerShell 7 in the folder containing `blenderctl.ps1`. Select a trusted local installation with its bundled Python. The commands below use process-local environment variables.
+Extract `blender-agent-sculpt-0.7.0.zip` or clone this repository. Open PowerShell 7 at the repository root and point `BLENDER_EXE` to a trusted local Blender 5.3.0 build (`02f0899d78e3`):
 
 ```powershell
 $env:BLENDER_EXE = (Resolve-Path -LiteralPath (Read-Host 'Full path to blender.exe')).Path
 $env:BLENDER_AGENT_SCULPT_ROOT = $PWD.Path
 $python = Join-Path (Split-Path $env:BLENDER_EXE) '5.3/python/bin/python.exe'
 ./blenderctl.ps1 discover --product sculpt --actions
-$sample = Join-Path $env:TEMP ('sculpt-' + [guid]::NewGuid().ToString('N'))
-& $python -B tests/smoke.py $sample
+./blenderctl.ps1 sculpt viewport --help
+
+# Live isolated-viewport smoke test (rigid-follow landmarks, group exclusion, midline guard, audit, cold reopen)
+$vpSample = Join-Path $env:TEMP ('sculpt-vp-' + [guid]::NewGuid().ToString('N'))
+& $python -B tests/viewport_smoke.py $vpSample
+
+# Batch + Studio smoke test (9-vertex grid lift, bad signature rejection, replay/undo, resident commit)
+$batchSample = Join-Path $env:TEMP ('sculpt-batch-' + [guid]::NewGuid().ToString('N'))
+& $python -B tests/smoke.py $batchSample
 ```
 
-The [smoke test](tests/smoke.py) creates a nine-vertex mesh, lifts only its centre vertex by 0.5 mm, checks rejection of a bad preview signature, verifies replay and undo, and runs a complete resident commit. Keep the test directory to inspect the manifests, reports, `grid.blend` and the independently reopened candidates.
+## Interfaces & Highlights (v0.7.0)
 
-## Interfaces
-
-- [Batch 0.2.0](skills/blender-agent-sculpt/references/batch.md) is the default. Run `./blenderctl.ps1 sculpt batch --manifest <file.json>` with `query`, `preview`, `apply`, `replay` or `undo`. Controls in one recipe share the same initial geometry.
-- [Studio 0.5.1](skills/blender-agent-sculpt/references/studio.md) is experimental. Keep an isolated worker open for ordered steps, edge relaxation, contour smoothing and local recomputation. Check `receipt` and `status` before retrying an interrupted request. After a commit, use `wait` and confirm the accepted file before handoff. Close the session when finished.
-- [Panel 0.1.0](skills/blender-agent-sculpt/references/live.md) is an optional legacy handoff path. Install `agent_sculpt_workflow-0.1.0.zip` from disk in Blender Preferences and launch Blender from the configured shell. Select a local mesh in Object Mode and open the 3D Viewport sidebar, **局部精修**. Capture copies the current project including unsaved edits to the local `runtime` directory. The operator controls preview, verification and approval. Layer handoff requires the matching toolkit and a standard PowerShell 7 installation. It does not accept Batch or Studio results as live layers.
-- [Agent skill](skills/blender-agent-sculpt/SKILL.md). Copy the entire `skills/blender-agent-sculpt` folder to the agent's skill directory. The skill ZIP includes reference guides and helper scripts. Keep the matching full toolkit for execution.
-
-Use trusted copies of visible, unrigged, single-user neutral meshes. Keep the original input and complete job history together. Do not reuse signatures with changed code, inputs or recipes. Treat the working tree as private. Reports may contain local paths and coordinates. Offline execution is not a sandbox for untrusted data. Geometry checks do not certify appearance, animation, collisions with other objects, or production readiness.
+- **[Viewport Sculpt 0.7.0](skills/blender-agent-sculpt/references/viewport.md) (Default)**: Isolated live-desktop Blender viewport (`./blenderctl.ps1 sculpt viewport ...`) sharing the exact same engine as the 3D Viewport sidebar panel (**雕刻编辑 → 多尺度雕刻**).
+  - **Rigid-Follow Landmarks (`rigid`)**: Mark fine anatomical details or detached islands (via selection, vertex group wildcards, face sets, or spherical radius) so macro `scale / grab / inflate / smooth / twist` translates and locally rotates them rigidly via boundary Kabsch alignment without scaling or flattening them, with C2 quintic ring blending into surrounding geometry.
+  - **Boolean Selection Filters**: `require_groups` intersection, `exclude_groups` / `exclude_face_sets` / `exclude_materials` (enforced across `mirror_x` and `grow`), plus `stop_crease` in `smart` flood mode.
+  - **All-Brush Midline Barrier**: Automatic X=0 seam lock and anti-crossing wall across all 5 brushes under `mirror_x`, plus configurable `midline_clearance` and `guard_midline` for single-sided edits.
+  - **6-Mode Smooth & Online Audit**: `uniform`, `taubin`, `tangential`, `delta_diffuse`, `inverse_length`, and `cotangent` with `preserve_volume` and `symmetrize`; non-destructive `view_hide`, raw-cage inspection (`subsurf: false`, `shade_flat: true`), read-only `audit`, `protect_keys` layer locking, and independent cold-reopen `save`.
+- **[Batch 0.2.1](skills/blender-agent-sculpt/references/batch.md)**: Deterministic signed preview/apply/replay/undo on static unrigged control cages, now with default local X symmetry and detached-layer crossing guards.
+- **[Studio 0.5.2](skills/blender-agent-sculpt/references/studio.md) (Experimental)**: Resident isolated worker for ordered edge-flow alignment, relaxation, contour smoothing, and local recomputation.
+- **[Read-only Image Pinpointing (`sculpt pinpoint`)](skills/blender-agent-sculpt/references/view-mark.md)**: Map user-marked reference or chat screenshots back to mesh faces with echo overlays, occlusion records, and read-only region previews (`view-mark/1`).
+- **[Legacy Handoff Panel 0.1.0](skills/blender-agent-sculpt/references/live.md)**: Preserved as a collapsed sub-panel inside `agent_sculpt_workflow-0.7.0.zip`.
+- **[Agent Skill](skills/blender-agent-sculpt/SKILL.md)**: Copy `skills/blender-agent-sculpt` into your agent skill directory alongside the full toolkit.
 
 ## Test and build
 
-Run `& $python -B -m unittest discover -s tests` and `& $python -B scripts/build_release.py dist` from a clean checkout. The destination must be new. The builder packages the explicit source list and writes `SHA256SUMS.txt`. See [validation notes](docs/VALIDATION.md), [release notes](CHANGELOG.md) and [licensing](NOTICE.md).
+Run from a clean checkout using Blender's bundled Python (or Python 3.11+ with NumPy):
+
+```powershell
+& $python -B -m unittest discover -s tests
+& $python -B scripts/build_release.py dist
+& $env:BLENDER_EXE --background --factory-startup --command extension validate ./dist/agent_sculpt_workflow-0.7.0.zip
+```
+
+See [validation notes](docs/VALIDATION.md), [release notes](CHANGELOG.md), and [licensing](NOTICE.md).

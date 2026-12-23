@@ -55,7 +55,9 @@ def cage_from(obj):
     hidden[loops[np.repeat(core.read(mesh.polygons, "hide", dtype=np.bool_),
                            core.read(mesh.polygons, "loop_total"))]] = True
     hidden[edges[core.read(mesh.edges, "hide", dtype=np.bool_)].ravel()] = True
-    attrs = dict(selected=core.read(mesh.vertices, "select", dtype=np.bool_),
+    attrs = dict(local_mm=core.coords(mesh.vertices).astype(float) * scale,
+                 edit_mirror_x=bool(mesh.use_mirror_x),
+                 selected=core.read(mesh.vertices, "select", dtype=np.bool_),
                  material=core.read(mesh.polygons, "material_index"),
                  slots=[s.name for s in obj.material_slots])
     fs = _attribute(mesh, ".sculpt_face_set", "FACE", "INT", np.int32)
@@ -79,11 +81,18 @@ def target_id(snapshot, source):
 
 
 def query(c, spec):
-    fields(spec, [], ["regions", "detail", "max_vertices", "face_groups", "protect"])
+    fields(spec, [], ["regions", "detail", "max_vertices", "face_groups", "protect", "symmetry_x"])
     region = Regions(c, spec.get("regions", {}))
     out = dict(regions=region.summary(), native_masked=int((c.mask > 0).sum()),
                hidden=int(c.hidden.sum()), selected=int(c.attrs["selected"].sum()),
                native_face_sets=np.unique(c.attrs.get("face_set", [])).tolist())
+    if "symmetry_x" in spec:
+        from .symmetry import enabled, partners
+        if enabled(c, spec):
+            table = partners(c)
+            out["symmetry_x"] = dict(space="LOCAL_X", default=True,
+                                     saved=c.attrs.get("edit_mirror_x"), partners=table.tolist(),
+                                     unresolved=int((table < 0).sum()))
     if "face_groups" in spec:
         # Store reusable control-polygon IDs in the receipt, with no edit-mode
         # transition and no damage to the artist's native .sculpt_face_set layer.
@@ -136,6 +145,8 @@ def quantize(c, original, displacement):
 
 def set_positions(obj, values, baseline):
     mesh = obj.data
+    # Direct writes bypass Blender mirror editing. The solver already paired deltas.
+    mesh.use_mirror_x = True
     mesh.vertices.foreach_set("co", values.ravel())
     if mesh.shape_keys:
         mesh.shape_keys.reference_key.data.foreach_set("co", values.ravel())

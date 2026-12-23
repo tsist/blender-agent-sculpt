@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = "1.0"
-VERSION = "0.2.0"
+VERSION = "0.7.0"
 
 
 class Failure(Exception):

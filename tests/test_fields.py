@@ -6,9 +6,15 @@ import unittest
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+HERE = Path(__file__).resolve().parent
+ROOT = next(p for p in HERE.parents if (p / "tools/agent_sculpt_batch").is_dir())
+sys.path.insert(0, str(ROOT / "tools"))
 from agent_sculpt_batch.mesh import Cage
-from sculpt_studio.edges import Engine
+if (HERE / "edges.py").is_file():  # isolated prototype
+    sys.path.insert(0, str(HERE))
+    from edges import Engine
+else:
+    from sculpt_studio.edges import Engine
 
 
 def layers(**kwargs):

@@ -100,5 +100,7 @@ class Editor:
         else:
             need(after["position"] != before["position"], "No visible evaluated surface change")
         need(expected["hashes"]["position"] == info["geometry_sha256"], "Control coordinates differ")
+        need(mesh.use_mirror_x, "Edit X mirror not enabled")
         return dict(expected=expected, evaluated=after, evaluated_before=before, context=core.context(),
+                    edit_mirror_x=bool(mesh.use_mirror_x),
                     changed_triangles_checked=int(changed.sum()), observation=observation)

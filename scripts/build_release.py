@@ -6,7 +6,7 @@ import re
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.2.0"
+VERSION = "0.7.0"
 ADDON = "tools/agent_sculpt_workflow_addon/"
 SKILL = "skills/blender-agent-sculpt/"
 DOCS = {"LICENSE", "NOTICE.md"}
@@ -31,7 +31,7 @@ def source():
         data.decode("utf-8")
         out[name] = data
     manifest = out[ADDON + "blender_manifest.toml"].decode()
-    if 'version = "0.1.0"' not in manifest or 'id = "agent_sculpt_workflow"' not in manifest:
+    if 'version = "0.7.0"' not in manifest or 'id = "agent_sculpt_workflow"' not in manifest:
         raise ValueError("Update extension release metadata first")
     return out
 
@@ -58,7 +58,7 @@ def main():
     files = source()
     docs = {name: files[name] for name in DOCS}
     packages = {
-        "agent_sculpt_workflow-0.1.0.zip": {
+        f"agent_sculpt_workflow-{VERSION}.zip": {
             **docs, **{name[len(ADDON):]: b for name, b in files.items() if name.startswith(ADDON)}},
         f"blender-agent-sculpt-skill-{VERSION}.zip": {
             **docs, **{name: b for name, b in files.items() if name.startswith(SKILL)}},

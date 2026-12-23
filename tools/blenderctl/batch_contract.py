@@ -91,6 +91,7 @@ def _files():
     yield from sorted(cli.glob("*.py"))
     yield cli.parent / "agent_sculpt_workflow_addon" / "blender_manifest.toml"
     yield cli.parent / "viewport_preview" / "desktop_runner.py"
+    yield cli.parent / "viewport_preview" / "session_manager.py"
     yield cli.parent / "sculpt_studio" / "exit_policy.py"
     yield ROOT / "blenderctl.ps1"
 

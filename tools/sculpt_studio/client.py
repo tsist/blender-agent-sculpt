@@ -12,7 +12,7 @@ from common import (ACTIONS, HERE, ROOT, PathLocks, atomic_json, availability, c
 
 
 def parse():
-    p = argparse.ArgumentParser(allow_abbrev=False, description="0.5.1 · 隔离常驻雕刻。先用 open 绑定源和物体，"
+    p = argparse.ArgumentParser(allow_abbrev=False, description="0.5.2 · 隔离常驻雕刻。先用 open 绑定源和物体，"
                                 "每笔用独立 --id，commit 后 wait 核实，丢回执先查 receipt。")
     p.add_argument("--blender", required=True)
     p.add_argument("--jobs-dir", type=Path, default=ROOT/"runtime"/"sculpt-studio")

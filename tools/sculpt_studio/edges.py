@@ -9,6 +9,7 @@ import json
 
 import numpy as np
 
+from agent_sculpt_batch import symmetry
 from agent_sculpt_batch.mesh import (
     Cage, Regions, fields, ids, integer, name, number, require, sequence, unit, vector,
 )
@@ -168,7 +169,8 @@ def _policy(steps, adapt):
 
 class Engine:
     def __init__(self, cage, config):
-        fields(config, ["regions", "allow"], ["fixed", "masks", "part", "max_mm", "max_stretch"])
+        fields(config, ["regions", "allow"], ["fixed", "masks", "part", "max_mm", "max_stretch", "symmetry_x"])
+        self.mirror_x = symmetry.enabled(cage, config)
         self.c = cage
         self.regions = Regions(cage, config["regions"])
         self.allow, self.fixed, self.mask = protection(cage, self.regions, config)
@@ -337,7 +339,7 @@ class Engine:
             key += "_"
         regions[key] = {"ids": np.flatnonzero(self.domain).tolist()}
         delta, _, plan = brush_solve(live, dict(target="studio", regions=regions, allow=key,
-                                               max_mm=self.limit, **step))
+                                               max_mm=self.limit, symmetry_x=False, **step))
         idx = np.asarray(plan["covered"], int)
         read[idx] = True
         # Constant point grabs and ring weights don't depend on adjacent positions.
@@ -584,6 +586,28 @@ class Engine:
         op = deepcopy(step)
         op.pop("max_mm", None)
         read, idx, result, meta = self._calculate(p, op)
+        if self.mirror_x:
+            # Mirror a single solved step, before safety tests, cache and dependent steps.
+            held = set(step.get("anchors", []))
+            if "path" in step:
+                held.update(set(step["path"]) - set(idx))
+            if step["kind"] == "width":
+                held.update(step["peer"])
+            if step["kind"] in ("transfer", "project"):
+                held.update(set(read) - set(idx))
+                if step["kind"] == "transfer" and "source" in step:
+                    held.update(np.flatnonzero(self.regions[step["source"]]))
+            if step["kind"] in ("exact", "align", "transfer"):
+                held.update(idx[np.all(result == p[idx], axis=1)])
+            idx, delta = symmetry.mirror(self.c, idx, result - p[idx], self.domain,
+                                         self.mask, list(held), rigid=meta.get("follow_core", ()))
+            result = p[idx] + delta
+            read = np.union1d(read, idx)
+            if meta.get("follow_core"):
+                rigid = meta["follow_core"]
+                peers = symmetry.partners(self.c)[rigid]
+                require((peers >= 0).all(), "Unresolved rigid X mirror")
+                meta["follow_core"] = np.union1d(rigid, peers).tolist()
         return _Cached(key, read, p[read], idx, result, meta)
 
     def _adjust(self, p, step, key, minimum, limit, groups, reason):
@@ -661,6 +685,10 @@ class Engine:
         except (TypeError, ValueError, KeyError, IndexError):
             blocked |= self.domain
 
+        if self.mirror_x:
+            peers = symmetry.partners(self.c)[blocked]
+            blocked[peers[peers >= 0]] = True
+
     def solve(self, steps, *, adapt=None):
         """Re-evaluate an ordered list, retaining unchanged independent steps by ID."""
         c = self.c
@@ -736,7 +764,7 @@ class Engine:
             raise SolveError(failure, indexed, pending)
         self.cache = pending
         self.partial = {}
-        report = dict(steps=stats, part=self.part, local_edge_mm=self.edge,
+        report = dict(steps=stats, part=self.part, local_edge_mm=self.edge, symmetry_x=self.mirror_x,
                       adjustments=[dict(x.adjustment) for x in pending.values() if x.adjustment],
                       max_mm=self.limit, max_stretch=self.stretch, trace={},
                       requested_count=int(self.allow.sum()),
